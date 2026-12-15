@@ -25,6 +25,7 @@ def test_synthetic_example_is_exit_0(tmp_path, results, private_tmp):
     assert r.counts["FAIL"] == r.counts["WARN"] == 0 and r.counts["PASS"] > 80 and r.counts["SKIPPED"] == 1
     assert r.archive == results / "jeol-export.zip"
     assert r.report.lstrip().startswith("====") and "\x1b" not in r.report and "RESULT: OK" in r.report
+    assert "data:image/jpeg;base64," in r.preview and "<svg " in r.preview and "P001" in r.preview
     with zipfile.ZipFile(r.archive) as z:
         files = {n.removeprefix("jeol-export/"): z.read(n) for n in z.namelist()}
     assert {"metadata.json", "report.txt", "image.tif", "P001_S1.msa", "P001_S1.csv", "tree_S1.SP3.json"} <= set(files)

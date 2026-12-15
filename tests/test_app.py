@@ -29,9 +29,10 @@ def files_in(folder):
 # ---------------------------------------------------------------- handlers
 def test_example_then_convert():
     upload, expect = app.on_example()
-    outcome, message, archive, checks, report, *cleared = app.on_convert(upload, expect)
+    outcome, message, archive, checks, report, preview, *cleared = app.on_convert(upload, expect)
     assert "Exit code 0" in outcome and "<b>83</b>PASS" in outcome and "<b>0</b>FAIL" in outcome
     assert message["visible"] is False and report["visible"] and checks["visible"] and archive["visible"]
+    assert preview["visible"] and "data:image/jpeg;base64," in preview["value"] and "<svg " in preview["value"]
     assert cleared == [None, None]
     assert files_in(app.CACHE) == [Path(archive["value"])]      # both uploads are deleted
     Path(archive["value"]).unlink()
@@ -41,17 +42,19 @@ def test_not_validated_and_not_decoded_are_said_clearly(session):
     damaged = session / "SampleA" / "ViewA" / "S1.SP3"
     good = damaged.read_bytes()
     damaged.write_bytes(good[:-1])
-    outcome, message, *_ = app.on_convert(zip_folder(session, app.new_folder() / "u.zip"), None)
+    outcome, message, _, _, _, preview, *_ = app.on_convert(zip_folder(session, app.new_folder() / "u.zip"), None)
     assert "Exit code 2: COULD NOT BE DECODED" in outcome and "at offset 0x" in message["value"]
+    assert preview["visible"] is False
     damaged.write_bytes(good)
 
     expect = app.new_folder() / "e.json"
     wrong = json.loads((cv.EXPORTER_DIR / "examples" / "expectations.example.json").read_text(encoding="utf-8"))
     wrong["acquisition"]["mag"] = 501
     expect.write_text(json.dumps(wrong))
-    outcome, _, archive, checks, *_ = app.on_convert(zip_folder(session, app.new_folder() / "u.zip"), expect)
+    outcome, _, archive, checks, _, preview, *_ = app.on_convert(zip_folder(session, app.new_folder() / "u.zip"), expect)
     assert "Exit code 1: NOT VALIDATED" in outcome and "<b>1</b>FAIL" in outcome
     assert checks["value"][0][0] == "FAIL" and "NOT-VALIDATED" in archive["value"]
+    assert preview["visible"]
 
     expect = app.new_folder() / "e.json"
     expect.write_text("{}")
@@ -222,7 +225,7 @@ def test_space_metadata_and_requirements_agree():
         assert f"{value} MB" in text
     assert f"{cv.MAX_ENTRIES} entries" in text and f"{cv.MAX_SECONDS} seconds" in text
     assert f"about {app.KEEP_SECONDS // 60} minutes" in text
-    for link in (app.REPO, app.ARTICLE, app.ISSUE):
+    for link in (app.REPO, app.ARTICLE, app.COLLECTION, app.ISSUE):
         assert link in text
 
 

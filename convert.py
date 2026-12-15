@@ -12,8 +12,13 @@ The exporter runs as a separate command, exactly as a user would run it:
 
 from __future__ import annotations
 
+import base64
+import csv
 import hashlib
+import html
+import io
 import json
+import math
 import os
 import re
 import shutil
@@ -28,6 +33,7 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from PIL import Image, ImageDraw
 import psutil
 
 EXPORTER_DIR = Path(__file__).resolve().parent / "vendor" / "jeol-sp3-export"
@@ -43,11 +49,13 @@ MAX_MEMORY_BYTES = 3000 * MB    # resident memory of the exporter
 MAX_OUTPUT_BYTES = 500 * MB     # files written by the exporter
 POLL_SECONDS = 0.2
 MAX_REPORT_CHARS = 200_000      # shown on the page; the ZIP has the whole report
+MAX_PREVIEW_SPECTRA = 10
 
 OK, NOT_VALIDATED, NOT_DECODED, STOPPED = "ok", "not_validated", "not_decoded", "stopped"
 ZIP_STEM = {OK: "jeol-export", NOT_VALIDATED: "jeol-export-NOT-VALIDATED",
             NOT_DECODED: "jeol-export-NOT-DECODED"}
 STATUSES = ("PASS", "WARN", "SKIPPED", "FAIL")
+PALETTE = ("#009E73", "#E69F00", "#0072B2", "#CC79A7", "#D55E00", "#56B4E9", "#B7950B", "#4B5563")
 
 
 class Rejected(Exception):
@@ -64,6 +72,7 @@ class Result:
     report: str = ""
     archive: Path | None = None
     seconds: float = 0.0
+    preview: str = ""                               # HTML preview (annotated SEM image + log-scale spectra SVG)
 
 
 # --------------------------------------------------------------------------
@@ -291,6 +300,201 @@ def _outputs_complete(metadata: dict, out: Path) -> bool:
     return found == metadata.get("outputs_sha256")
 
 
+def _safe_out_file(out: Path, name: object) -> Path | None:
+    if not isinstance(name, str) or not name or Path(name).name != name:
+        return None
+    path = out / name
+    return path if path.is_file() else None
+
+
+def _point_label(pt: dict, index: int) -> str:
+    memo = str(pt.get("memo") or index + 1)
+    return memo if memo.startswith(("P", "p")) else f"P{memo}"
+
+
+def _preview_image_html(metadata: dict, out: Path) -> str:
+    img_info = metadata.get("image") if isinstance(metadata.get("image"), dict) else {}
+    img_path = _safe_out_file(out, img_info.get("export"))
+    if img_path is None:
+        return ""
+    with Image.open(img_path) as raw:
+        w, h = raw.size
+        if w <= 0 or h <= 0:
+            return ""
+        scale = min(1.0, 640.0 / w)
+        nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+        im = raw.convert("RGB")
+        if scale < 1.0:
+            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(im)
+    points = metadata.get("points") if isinstance(metadata.get("points"), list) else []
+    for i, pt in enumerate(points[:20]):
+        pos = pt.get("position_px") if isinstance(pt, dict) else None
+        if not (isinstance(pos, list) and len(pos) == 2):
+            continue
+        x, y = round(float(pos[0]) * scale), round(float(pos[1]) * scale)
+        color = PALETTE[i % len(PALETTE)]
+        arm = 9
+        for dx, dy in ((-arm, 0), (arm, 0), (0, -arm), (0, arm)):
+            draw.line((x, y, x + dx, y + dy), fill="#111111", width=5)
+        draw.line((x - arm, y, x + arm, y), fill=color, width=2)
+        draw.line((x, y - arm, x, y + arm), fill=color, width=2)
+        draw.rectangle((x - 1, y - 1, x + 1, y + 1), fill="#ffffff")
+        label = _point_label(pt, i)[:16]
+        bbox = draw.textbbox((0, 0), label)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        lx = x + 10 if x + 10 + tw + 8 < nw else max(4, x - 10 - tw - 8)
+        ly = max(4, min(nh - th - 10, y - th // 2 - 3))
+        draw.rounded_rectangle((lx, ly, lx + tw + 8, ly + th + 6), radius=3, fill=color, outline="#ffffff", width=1)
+        draw.text((lx + 4, ly + 2), label, fill="#ffffff")
+
+    sb = metadata.get("scale_bar") if isinstance(metadata.get("scale_bar"), dict) else {}
+    sb_len = sb.get("length_px")
+    sb_label = sb.get("label")
+    if isinstance(sb_len, (int, float)) and sb_len > 0 and isinstance(sb_label, str) and sb_label:
+        bar_w = max(8, round(float(sb_len) * scale))
+        bx1, by = nw - 16, nh - 16
+        bx0 = max(16, bx1 - bar_w)
+        draw.rectangle((bx0 - 2, by - 5, bx1 + 2, by + 2), fill="#111111")
+        draw.rectangle((bx0, by - 3, bx1, by), fill="#ffffff")
+        tb = draw.textbbox((0, 0), sb_label)
+        tx = max(8, min(nw - (tb[2] - tb[0]) - 8, (bx0 + bx1 - (tb[2] - tb[0])) // 2))
+        ty = max(4, by - (tb[3] - tb[1]) - 10)
+        draw.rectangle((tx - 3, ty - 2, tx + (tb[2] - tb[0]) + 3, ty + (tb[3] - tb[1]) + 2), fill="#111111")
+        draw.text((tx, ty), sb_label, fill="#ffffff")
+
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=88)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    view = metadata.get("view") if isinstance(metadata.get("view"), dict) else {}
+    bits = []
+    if img_info.get("signal"):
+        bits.append(str(img_info["signal"]))
+    if view.get("Volt_kV") is not None:
+        bits.append(f"{float(view['Volt_kV']):g} kV")
+    if view.get("Mag") is not None:
+        bits.append(f"×{int(round(float(view['Mag'])))}")
+    fov = view.get("fov_um")
+    if isinstance(fov, list) and len(fov) == 2:
+        bits.append(f"{float(fov[0]):.1f} × {float(fov[1]):.1f} µm")
+    caption = " · ".join(bits) if bits else "SEM image"
+    return (
+        '<div class="preview-card">'
+        '<div class="preview-head">SEM image &amp; analysis points</div>'
+        f'<img src="data:image/jpeg;base64,{b64}" alt="SEM image with analysis points" />'
+        f'<div class="preview-cap">{html.escape(caption)}</div>'
+        '</div>'
+    )
+
+
+def _preview_spectra_html(metadata: dict, out: Path) -> str:
+    spectra_meta = metadata.get("spectra") if isinstance(metadata.get("spectra"), dict) else {}
+    points = metadata.get("points") if isinstance(metadata.get("points"), list) else []
+    series = []
+    for i, pt in enumerate(points[:MAX_PREVIEW_SPECTRA]):
+        if not isinstance(pt, dict) or not isinstance(pt.get("file"), str):
+            continue
+        sp = spectra_meta.get(Path(pt["file"]).name)
+        if not isinstance(sp, dict):
+            continue
+        csv_path = _safe_out_file(out, (sp.get("exports") or {}).get("csv"))
+        if csv_path is None:
+            continue
+        energies, counts = [], []
+        with open(csv_path, newline="", encoding="utf-8", errors="replace") as f:
+            for row in csv.DictReader(f):
+                try:
+                    energies.append(float(row["energy_keV"]))
+                    counts.append(max(0, int(float(row["counts"]))))
+                except (KeyError, ValueError):
+                    continue
+        if not energies:
+            continue
+        lt = sp.get("live_time_s")
+        lt_text = f" ({float(lt):.1f} s)" if isinstance(lt, (int, float)) else ""
+        series.append((_point_label(pt, i), lt_text, PALETTE[i % len(PALETTE)], energies, counts))
+    if not series:
+        return ""
+
+    data_max_e = max(e[-1] for *_, e, _ in series)
+    active_e = [e[j] for *_, e, c in series for j, v in enumerate(c) if v >= 10]
+    x_max = min(data_max_e, max(12.0, math.ceil((max(active_e) if active_e else 12.0) + 1.0)))
+    x_max = max(2.0, min(20.0, float(x_max)))
+    max_count = max(max(c) for *_, c in series)
+    y_max = max(3.0, float(math.ceil(math.log10(max(10, max_count)))))
+
+    w, h = 640, 360
+    ml, mr, mt, mb = 52, 16, 14, 38
+    pw, ph = w - ml - mr, h - mt - mb
+
+    def sx(ev: float) -> float:
+        return ml + max(0.0, min(1.0, ev / x_max)) * pw
+
+    def sy(cnt: int) -> float:
+        lv = math.log10(max(1, cnt))
+        return mt + (1.0 - max(0.0, min(1.0, lv / y_max))) * ph
+
+    svg = [
+        f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="EDS spectra (log scale)">',
+        f'<rect x="{ml}" y="{mt}" width="{pw}" height="{ph}" fill="none" stroke="currentColor" stroke-opacity="0.22" />',
+    ]
+    step = 2 if x_max <= 16 else 4
+    for ev in range(0, int(x_max) + 1, step):
+        gx = sx(float(ev))
+        svg.append(f'<line x1="{gx:.1f}" y1="{mt}" x2="{gx:.1f}" y2="{mt + ph}" stroke="currentColor" stroke-opacity="0.10" />')
+        svg.append(f'<text x="{gx:.1f}" y="{mt + ph + 16}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.75">{ev}</text>')
+    svg.append(f'<text x="{ml + pw / 2:.1f}" y="{h - 4}" text-anchor="middle" font-size="12" fill="currentColor" fill-opacity="0.85">Energy (keV)</text>')
+
+    sup = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+    for dec in range(0, int(y_max) + 1):
+        gy = sy(10 ** dec)
+        svg.append(f'<line x1="{ml}" y1="{gy:.1f}" x2="{ml + pw}" y2="{gy:.1f}" stroke="currentColor" stroke-opacity="0.10" />')
+        lbl = f"10{str(dec).translate(sup)}" if dec else "1"
+        svg.append(f'<text x="{ml - 7}" y="{gy + 4:.1f}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.75">{lbl}</text>')
+    svg.append(f'<text x="14" y="{mt + ph / 2:.1f}" text-anchor="middle" font-size="12" fill="currentColor" fill-opacity="0.85" transform="rotate(-90 14 {mt + ph / 2:.1f})">Counts (log)</text>')
+
+    bins = 480
+    for label, _, color, energies, counts in series:
+        pts_in = [(e, c) for e, c in zip(energies, counts) if 0.0 <= e <= x_max]
+        if not pts_in:
+            continue
+        if len(pts_in) > bins:
+            # Max-pool per horizontal bin so narrow peaks are never attenuated.
+            bucket: dict[int, tuple[float, int]] = {}
+            for e, c in pts_in:
+                b = min(bins - 1, int(e / x_max * bins))
+                prev = bucket.get(b)
+                if prev is None or c > prev[1]:
+                    bucket[b] = (e, c)
+            pts_in = [bucket[b] for b in sorted(bucket)]
+        coords = " ".join(f"{sx(e):.1f},{sy(c):.1f}" for e, c in pts_in)
+        svg.append(f'<polyline fill="none" stroke="{color}" stroke-width="1.4" stroke-opacity="0.9" points="{coords}"><title>{html.escape(label)}</title></polyline>')
+    svg.append("</svg>")
+
+    legend = "".join(
+        f'<span><i style="background:{color}"></i>{html.escape(label + lt_text)}</span>'
+        for label, lt_text, color, _, _ in series
+    )
+    extra = f" · showing first {len(series)} of {len(points)}" if len(points) > len(series) else ""
+    return (
+        '<div class="preview-card">'
+        f'<div class="preview-head">EDS spectra (log scale){html.escape(extra)}</div>'
+        + "".join(svg)
+        + f'<div class="preview-legend">{legend}</div>'
+        + '</div>'
+    )
+
+
+def _build_preview(metadata: dict, out: Path) -> str:
+    """Self-contained HTML preview (base64 JPEG + SVG) with no extra files left on disk."""
+    try:
+        panels = [p for p in (_preview_image_html(metadata, out), _preview_spectra_html(metadata, out)) if p]
+    except Exception:  # noqa: BLE001 - preview is optional and must never fail conversion or leak paths
+        return ""
+    return f'<div class="preview-grid">{"".join(panels)}</div>' if panels else ""
+
+
 def convert(zip_path: Path, expect_path: Path | None, results: Path) -> Result:
     """
     Convert one uploaded session. Everything happens in a temporary folder that is
@@ -329,7 +533,8 @@ def convert(zip_path: Path, expect_path: Path | None, results: Path) -> Result:
         result = Result(status, code, seconds=seconds, checks=_open_checks(metadata),
                         counts=dict(zip(STATUSES, map(int, counts[-1]))) if counts else None,
                         message=_message(stdout, stderr) if status == NOT_DECODED else "",
-                        report=stdout[-MAX_REPORT_CHARS:])
+                        report=stdout[-MAX_REPORT_CHARS:],
+                        preview=_build_preview(metadata, out) if status != NOT_DECODED else "")
 
         out.mkdir(exist_ok=True)        # missing if the expectations file was invalid
         if not (out / "report.txt").is_file():

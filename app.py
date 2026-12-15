@@ -29,6 +29,7 @@ SWEEP_SECONDS = 60
 REPO = "https://github.com/nikidimitrow/jeol-sp3-export"
 TAG = json.loads((cv.EXPORTER_DIR / "VENDOR.json").read_text(encoding="utf-8"))["tag"]
 ARTICLE = "https://huggingface.co/datasets/nikidimitrow/jeol-sp3-synthetic"
+COLLECTION = "https://hf.co/collections/nikidimitrow/jeol-sem-eds-sp3"
 ISSUE = "https://github.com/hyperspy/rosettasciio/issues/501"
 
 INTRO = f"""
@@ -69,6 +70,7 @@ See the [format]({REPO}#expectations-file).
 | 2 | **could not be decoded**: an input is damaged, unknown or missing, or the expectations file is invalid |
 
 **Background.** [Reading JEOL JED-2300 .SP3 EDS spectra]({ARTICLE}) describes the file format;
+[JEOL SEM-EDS (.SP3)]({COLLECTION}) collects the related Hugging Face resources;
 [hyperspy/rosettasciio#501]({ISSUE}) is the reader bug that the exporter works around.
 
 **License.** GPL-3.0-or-later, because the exporter imports rosettasciio (GPL-3.0-or-later). The source of this page is
@@ -86,6 +88,15 @@ CSS = """
 .outcome .title { font-size: 1.25em; font-weight: 600; }
 .outcome .counts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 10px; }
 .outcome .counts b { font-size: 1.4em; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 4px; }
+.preview-card { border: 1px solid var(--border-color-primary); border-radius: 6px; padding: 12px;
+    background: var(--background-fill-secondary); color: var(--body-text-color); }
+.preview-head { font-weight: 600; font-size: 0.95em; margin-bottom: 8px; }
+.preview-card img, .preview-card svg { display: block; width: 100%; height: auto; border-radius: 4px; }
+.preview-cap { font-size: 0.85em; opacity: 0.8; margin-top: 8px; }
+.preview-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.85em; margin-top: 8px; }
+.preview-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.preview-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 """
 
 TITLES = {
@@ -140,7 +151,7 @@ def sweep_forever():
             sweep()
 
 
-def show(outcome, message="", checks=(), report="", archive=None):
+def show(outcome, message="", checks=(), report="", archive=None, preview=""):
     """Values for all output components; both file inputs are emptied, their files are gone."""
     return [
         outcome,
@@ -148,6 +159,7 @@ def show(outcome, message="", checks=(), report="", archive=None):
         gr.update(value=str(archive) if archive else None, visible=archive is not None),
         gr.update(value=list(checks), visible=bool(checks)),
         gr.update(value=report, visible=bool(report)),
+        gr.update(value=preview, visible=bool(preview)),
         None,
         None,
     ]
@@ -164,7 +176,7 @@ def on_convert(upload, expect):
             title, text = "Exit code 2: the expectations file is invalid", "The session was not converted."
         elif r.status == cv.OK and r.counts and r.counts["SKIPPED"]:
             text = f"{r.counts['SKIPPED']} check(s) did not run and do not count as passed."
-        return show(outcome_html(r.status, title, text, r.counts), r.message, r.checks, r.report, r.archive)
+        return show(outcome_html(r.status, title, text, r.counts), r.message, r.checks, r.report, r.archive, r.preview)
     except cv.Rejected as e:
         return show(outcome_html("stopped", "Upload rejected", str(e)))
     except FileNotFoundError:
@@ -196,6 +208,7 @@ with gr.Blocks(title="JEOL SEM-EDS session to open formats", analytics_enabled=F
         with gr.Column(scale=3):
             outcome = gr.HTML(WAITING)
             archive = gr.File(label="Result", interactive=False, visible=False)
+    preview = gr.HTML(visible=False)
     message = gr.Code(label="Message from the exporter", language=None, interactive=False, wrap_lines=True,
                       visible=False)
     checks = gr.Dataframe(label="Checks that failed, warned or did not run", datatype="str", interactive=False,
@@ -205,7 +218,7 @@ with gr.Blocks(title="JEOL SEM-EDS session to open formats", analytics_enabled=F
     with gr.Accordion("What to upload, exit codes, license", open=False):
         gr.Markdown(ABOUT)
 
-    convert_button.click(on_convert, [upload, expect], [outcome, message, archive, checks, report, upload, expect],
+    convert_button.click(on_convert, [upload, expect], [outcome, message, archive, checks, report, preview, upload, expect],
                          api_visibility="private", concurrency_limit=2)
     example_button.click(on_example, None, [upload, expect], api_visibility="private", concurrency_limit=2)
 

@@ -33,6 +33,7 @@ and get EMSA/MAS `.msa`, CSV, TIFF and JSON files back, with the result of every
   after the tests have passed; please report problems there.
 - The exporter in `vendor/` is an unchanged copy of a tagged release; `VENDOR.json` has the tag, commit and SHA-256.
 - File format: [Reading JEOL JED-2300 `.SP3` EDS spectra](https://huggingface.co/datasets/nikidimitrow/jeol-sp3-synthetic)
+- Hugging Face collection: [JEOL SEM-EDS (.SP3)](https://hf.co/collections/nikidimitrow/jeol-sem-eds-sp3)
 - The reader bug it works around: [hyperspy/rosettasciio#501](https://github.com/hyperspy/rosettasciio/issues/501)
 
 ## Result
