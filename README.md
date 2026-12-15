@@ -29,6 +29,8 @@ and get EMSA/MAS `.msa`, CSV, TIFF and JSON files back, with the result of every
 > file names. Do not upload data that you are not allowed to share. For confidential data, run
 > [the same program](https://github.com/nikidimitrow/jeol-sp3-export#use) on your own computer.
 
+- Source code and tests: [jeol-sp3-space](https://github.com/nikidimitrow/jeol-sp3-space) on GitHub. This Space is updated from there
+  after the tests have passed; please report problems there.
 - The exporter in `vendor/` is an unchanged copy of a tagged release; `VENDOR.json` has the tag, commit and SHA-256.
 - File format: [Reading JEOL JED-2300 `.SP3` EDS spectra](https://huggingface.co/datasets/nikidimitrow/jeol-sp3-synthetic)
 - The reader bug it works around: [hyperspy/rosettasciio#501](https://github.com/hyperspy/rosettasciio/issues/501)

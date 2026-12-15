@@ -1,8 +1,8 @@
 # Publishing this Space
 
 State on 2026-12-15: the Space https://huggingface.co/spaces/nikidimitrow/jeol-sp3-export and this repository are public.
-Sections 2 and 3 are done and stay here as a record of how it was set up. Section 4 is a proposal. This file is for the
-maintainer and is left out of the upload to Hugging Face.
+Every push to `main` updates the Space after the tests have passed (section 4). Sections 2 and 3 are done and stay here as a
+record of how it was set up. This file is for the maintainer and is left out of the upload to Hugging Face.
 
 ## 1. Where it runs
 
@@ -62,7 +62,7 @@ Then, at https://huggingface.co/spaces/nikidimitrow/jeol-sp3-export:
 
 To take it offline: *Settings*, *Pause this Space*, or make it private again.
 
-## 4. Keep it in sync with GitHub (proposal)
+## 4. How the Space follows GitHub
 
 **One source.** The GitHub repository `nikidimitrow/jeol-sp3-space` holds this folder. The Space is only a copy of it
 and is never edited on Hugging Face. Commits use the GitHub noreply address, as in jeol-sp3-export.
@@ -78,38 +78,18 @@ python -m pytest
 and commits the result. An automatic update on every push to jeol-sp3-export is not a good idea: an untested exporter
 would go live, and the fix for rosettasciio is tied to one version of it.
 
-**The upload is automatic after the tests.** Recommended: a
-[Trusted Publisher](https://huggingface.co/docs/hub/trusted-publishers), so that no token is stored. After section 3, open
-*Settings*, *Trusted Publishers* of the Space and add: provider GitHub Actions, `repository` =
-`nikidimitrow/jeol-sp3-space`, `branch` = `main`, `workflow` = `space.yml`. Then add this job to `.github/workflows/space.yml`:
+**The upload is automatic after the tests.** The job `publish` in `.github/workflows/space.yml` runs only for a push to
+`main` and only if the tests have passed on Linux and Windows. It makes the Space equal to this repository, except for
+`PUBLISHING.md` and the `.git*` files, and then waits until the Space runs. A red job means that the Space was not updated
+or did not start; the log of the job and the tab *Logs* of the Space say why.
 
-```yaml
-  publish:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - run: python -m pip install "huggingface_hub>=1.19.0"
-      - env:
-          HF_OIDC_RESOURCE: spaces/nikidimitrow/jeol-sp3-export
-        run: >
-          hf upload nikidimitrow/jeol-sp3-export . . --type space --delete "*"
-          --exclude ".git*" --exclude "PUBLISHING.md"
-          --commit-message "Sync ${GITHUB_SHA::7}"
-```
+**No token is stored.** The Space trusts this one workflow: *Settings*, *Trusted Publishers*, provider GitHub Actions,
+`repository` = `nikidimitrow/jeol-sp3-space`, `branch` = `main`, `workflow` = `space.yml`. Hugging Face then gives the job a
+token for this one Space that expires after an hour ([documentation](https://huggingface.co/docs/hub/trusted-publishers)).
+If the repository, the branch or the workflow file is renamed, this entry has to be added again.
 
-**Alternative with a secret.** You create a *fine-grained* token with write access to this one Space at
-https://huggingface.co/settings/tokens, and store it yourself as the GitHub Actions secret `HF_TOKEN`. In the job,
-replace the `HF_OIDC_RESOURCE` line with `HF_TOKEN: ${{ secrets.HF_TOKEN }}` and remove `id-token: write`. The official
-action [`huggingface/hub-sync`](https://huggingface.co/docs/hub/spaces-github-actions) also works with that secret, but
-it would copy this file too. A stored token works until you revoke it.
+**To stop it,** delete that entry in the settings of the Space. **To undo an update,** revert the commit here and push; the
+Space follows. Changes made directly on Hugging Face are overwritten by the next push.
 
 ## 5. Known limits
 
