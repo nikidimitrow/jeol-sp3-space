@@ -1,0 +1,4 @@
+-r requirements.txt
+# Keep equal to `sdk_version` in README.md.
+gradio==6.33.0
+pytest>=8

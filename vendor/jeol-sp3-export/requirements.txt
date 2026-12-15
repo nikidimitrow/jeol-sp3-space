@@ -1,0 +1,4 @@
+# The in-memory patch and its .diff are tied to this rosettasciio version.
+rosettasciio==0.16.0
+numpy>=1.25
+pillow>=10

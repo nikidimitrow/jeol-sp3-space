@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Measured data, results and private expectations do not belong in this repository.
+*.asw
+*.ASW
+*.SP3
+*.sp3
+*.bmp
+*.BMP
+*.zip
+*.expect.json

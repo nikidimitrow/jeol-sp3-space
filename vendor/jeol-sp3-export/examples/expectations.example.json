@@ -1,0 +1,78 @@
+{
+ "schema": "jeol-sp3-export/expect/1",
+ "description": "SYNTHETIC example: matches the made-up session written by tests/synthetic_session.py",
+ "acquisition": {
+  "voltage_kV": 15.0,
+  "wd_mm": 8,
+  "mag": 500,
+  "pixels": [
+   642,
+   450
+  ],
+  "process_time": "T2",
+  "date": "2001-02-03",
+  "instrument": "SYNTHETIC-SEM",
+  "live_time_s": 20.0,
+  "real_time_s": 25.0,
+  "dead_time_pct": 20.0,
+  "count_rate_cps": 11805.0
+ },
+ "lines": {
+  "V Ka": {
+   "components": [
+    [
+     4.9522,
+     1.0
+    ],
+    [
+     4.94464,
+     0.5
+    ]
+   ]
+  }
+ },
+ "spectra": {
+  "S1.SP3": {
+   "lines": [
+    "V Ka",
+    "Cu Ka"
+   ],
+   "two_strongest": [
+    "V Ka",
+    "Cu Ka"
+   ],
+   "quant_mass_pct": {
+    "V": 63.6,
+    "Cu": 36.4
+   }
+  },
+  "S2.SP3": {
+   "lines": [
+    "Fe Ka",
+    "Cu Ka"
+   ],
+   "two_strongest": [
+    "Fe Ka",
+    "Cu Ka"
+   ],
+   "quant_mass_pct": {
+    "Fe": 71.25,
+    "Cu": 28.75
+   }
+  },
+  "S3.SP3": {
+   "lines": [
+    "Ag La",
+    "V Ka"
+   ],
+   "two_strongest": [
+    "Ag La",
+    "V Ka"
+   ],
+   "quant_mass_pct": {
+    "Ag": 55.0,
+    "V": 45.0
+   }
+  }
+ }
+}

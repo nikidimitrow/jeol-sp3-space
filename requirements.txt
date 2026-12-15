@@ -1,0 +1,6 @@
+# gradio itself comes from `sdk_version` in README.md.
+# The first three lines are those of vendor/jeol-sp3-export/requirements.txt.
+rosettasciio==0.16.0
+numpy>=1.25
+pillow>=10
+psutil>=6
