@@ -1,7 +1,8 @@
 # Publishing this Space
 
-State on 2026-12-15: nothing is published yet. Checked against the Hugging Face documentation on that day. This file is
-for the maintainer and is left out of the upload to Hugging Face.
+State on 2026-12-15: the Space https://huggingface.co/spaces/nikidimitrow/jeol-sp3-export and this repository are public.
+Sections 2 and 3 are done and stay here as a record of how it was set up. Section 4 is a proposal. This file is for the
+maintainer and is left out of the upload to Hugging Face.
 
 ## 1. Where it runs
 
@@ -19,10 +20,13 @@ Decided: a Gradio Space on `cpu-basic` in a PRO account.
 
 ## 2. Test on Linux
 
-The app has only been run on Windows so far, and Spaces run on Linux. `.github/workflows/space.yml` runs the tests on
-both. The GitHub repository can stay private until the tests have passed.
+Spaces run on Linux. `.github/workflows/space.yml` runs the tests on Linux and Windows; both passed on 2026-12-15. One
+difference stays: Hugging Face turns on Gradio's server-side rendering (`GRADIO_SSR_MODE`), and the tests run without it.
 
-Before every push: run the tests and the private scan for session values (see the hand-over note).
+Before every push: run the tests, and check that no value from real measurement data is in the files. The tests and the
+example use synthetic data only.
+
+The repository started as private and was made public after the tests had passed:
 
 ```powershell
 git init -b main
@@ -52,14 +56,15 @@ Then, at https://huggingface.co/spaces/nikidimitrow/jeol-sp3-export:
 2. Press *Load synthetic example*, then *Convert*: exit code 0, 83 PASS, 0 WARN, 1 SKIPPED, 0 FAIL. Download the ZIP.
 3. Upload a ZIP with one changed byte in an `.SP3` file: exit code 2 with "at offset 0x...".
 4. Look at the container log: it must not contain a file name.
-5. *Settings*: change the visibility to public. The app needs no secrets and no variables.
-6. Make the GitHub repository public, and link the Space from the README of jeol-sp3-export and from the dataset card.
+5. Check on the live Space that a result ZIP and an unused upload are deleted after about 15 minutes.
+6. *Settings*: change the visibility to public. The app needs no secrets and no variables.
+7. Make the GitHub repository public, and link the Space from the README of jeol-sp3-export and from the dataset card.
 
 To take it offline: *Settings*, *Pause this Space*, or make it private again.
 
 ## 4. Keep it in sync with GitHub (proposal)
 
-**One source.** A new GitHub repository `nikidimitrow/jeol-sp3-space` holds this folder. The Space is only a copy of it
+**One source.** The GitHub repository `nikidimitrow/jeol-sp3-space` holds this folder. The Space is only a copy of it
 and is never edited on Hugging Face. Commits use the GitHub noreply address, as in jeol-sp3-export.
 
 **The exporter stays pinned.** `vendor/` is a copy of one tag, recorded by commit and SHA-256. A new release of the
