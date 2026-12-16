@@ -28,6 +28,7 @@ KEEP_SECONDS = 15 * 60          # unused uploads and results are deleted after t
 SWEEP_SECONDS = 60
 REPO = "https://github.com/nikidimitrow/jeol-sp3-export"
 TAG = json.loads((cv.EXPORTER_DIR / "VENDOR.json").read_text(encoding="utf-8"))["tag"]
+DOI = "https://doi.org/10.5281/zenodo.25277275"
 ARTICLE = "https://huggingface.co/datasets/nikidimitrow/jeol-sp3-synthetic"
 COLLECTION = "https://hf.co/collections/nikidimitrow/jeol-sem-eds-sp3"
 ISSUE = "https://github.com/hyperspy/rosettasciio/issues/501"
@@ -71,7 +72,8 @@ See the [format]({REPO}#expectations-file).
 
 **Background.** [Reading JEOL JED-2300 .SP3 EDS spectra]({ARTICLE}) describes the file format;
 [JEOL SEM-EDS (.SP3)]({COLLECTION}) collects the related Hugging Face resources;
-[hyperspy/rosettasciio#501]({ISSUE}) is the reader bug that the exporter works around.
+[hyperspy/rosettasciio#501]({ISSUE}) is the reader bug that the exporter works around;
+cite the exporter via Zenodo DOI [10.5281/zenodo.25277275]({DOI}).
 
 **License.** GPL-3.0-or-later, because the exporter imports rosettasciio (GPL-3.0-or-later). The source of this page is
 in the *Files* tab of the Space. There is no warranty. Not affiliated with JEOL.

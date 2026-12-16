@@ -32,6 +32,7 @@ and get EMSA/MAS `.msa`, CSV, TIFF and JSON files back, with the result of every
 - Source code and tests: [jeol-sp3-space](https://github.com/nikidimitrow/jeol-sp3-space) on GitHub. This Space is updated from there
   after the tests have passed; please report problems there.
 - The exporter in `vendor/` is an unchanged copy of a tagged release; `VENDOR.json` has the tag, commit and SHA-256.
+- Cite the exporter (Zenodo, all versions): [10.5281/zenodo.25277275](https://doi.org/10.5281/zenodo.25277275)
 - File format: [Reading JEOL JED-2300 `.SP3` EDS spectra](https://huggingface.co/datasets/nikidimitrow/jeol-sp3-synthetic)
 - Hugging Face collection: [JEOL SEM-EDS (.SP3)](https://hf.co/collections/nikidimitrow/jeol-sem-eds-sp3)
 - The reader bug it works around: [hyperspy/rosettasciio#501](https://github.com/hyperspy/rosettasciio/issues/501)

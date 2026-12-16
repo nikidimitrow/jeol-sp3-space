@@ -225,7 +225,7 @@ def test_space_metadata_and_requirements_agree():
         assert f"{value} MB" in text
     assert f"{cv.MAX_ENTRIES} entries" in text and f"{cv.MAX_SECONDS} seconds" in text
     assert f"about {app.KEEP_SECONDS // 60} minutes" in text
-    for link in (app.REPO, app.ARTICLE, app.COLLECTION, app.ISSUE):
+    for link in (app.REPO, app.DOI, app.ARTICLE, app.COLLECTION, app.ISSUE):
         assert link in text
 
 
