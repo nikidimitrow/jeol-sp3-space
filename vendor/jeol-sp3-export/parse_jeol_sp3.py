@@ -70,7 +70,7 @@ import rsciio.jeol
 import rsciio.msa
 from rsciio.jeol import _api as jeol_api
 
-SCRIPT_VERSION = "1.1.2"
+SCRIPT_VERSION = "1.1.3"
 DIFF_NAME = "rsciio_parsejeol_value_node_fix.diff"
 TESTED_RSCIIO = "0.16.0"
 EXPECT_SCHEMA = "jeol-sp3-export/expect/1"
@@ -128,10 +128,11 @@ QUANT_TOL_PCT = 0.0051     # vendor mass % printed with 2 decimals
 
 # Small line library used only to label the detected peaks (keV).
 LINE_LIBRARY = {
-    "C Ka": 0.277, "O Ka": 0.525, "Fe La": 0.705, "Cu La": 0.930, "As La": 1.282,
-    "Al Ka": 1.487, "Si Ka": 1.740, "S Ka": 2.307, "S Kb": 2.464, "Ag Ll": 2.634,
-    "Ag La": 2.984, "Ag Lb1": 3.151, "Ag Lb2": 3.348, "Ag Lg1": 3.520,
-    "Ca Ka": 3.692, "Ti Ka": 4.511, "Cr Ka": 5.415, "Mn Ka": 5.899, "Fe Ka": 6.404, "Co Ka": 6.930,
+    "C Ka": 0.277, "O Ka": 0.525, "Fe La": 0.705, "Cu La": 0.930, "Na Ka": 1.041, "Mg Ka": 1.254,
+    "As La": 1.282, "Al Ka": 1.487, "Si Ka": 1.740, "S Ka": 2.307, "S Kb": 2.464, "Ag Ll": 2.634,
+    "Ag La": 2.984, "Ag Lb1": 3.151, "Ag Lb2": 3.348, "K Ka": 3.314, "Sn La": 3.444, "Ag Lg1": 3.520,
+    "Sb La": 3.604, "Ca Ka": 3.692, "Te La": 3.768, "Sb Lb1": 3.844, "Sb Lb2": 4.101, "Sb Lg1": 4.348,
+    "Ti Ka": 4.511, "Cr Ka": 5.415, "Mn Ka": 5.899, "Fe Ka": 6.404, "Co Ka": 6.930,
     "Fe Kb": 7.058, "Ni Ka": 7.478, "Cu Ka": 8.048, "Zn Ka": 8.639, "Cu Kb": 8.905, "Au La": 9.713,
     "As Ka": 10.544, "As Kb": 11.726,
 }
@@ -984,20 +985,28 @@ def detect_peaks(counts, coef_a, coef_b, emin=0.15, nsig=5.0, rel=0.002, W=30):
                       "rel_height_pct": 100.0 * net / top})
     peaks.sort(key=lambda p: -p["net_height"])
     for p in peaks:
-        p["label"] = label_peak(p["E_keV"], peaks)
+        p["label"] = label_peak(p["E_keV"], peaks, p["net_height"])
     return peaks
 
 
-def label_peak(e, peaks):
+def label_peak(e, peaks, net_height=None):
     name, de = min(((k, abs(v - e)) for k, v in LINE_LIBRARY.items()), key=lambda t: t[1])
+    strong = [p for p in peaks[:4] if net_height is None or p["net_height"] >= 10.0 * net_height]
+    sum_de = min((abs(p1["E_keV"] + p2["E_keV"] - e) for p1 in strong for p2 in strong), default=float("inf"))
+    # A weak peak that matches the sum of two much stronger peaks closer than any library line
+    # (for example S Ka + Fe La = 3.013 keV vs Ag La 2.984 keV) is a pile-up peak.
+    if net_height is not None and sum_de <= 0.025 and sum_de < de:
+        return "sum peak"
     if de <= 0.040:
         return name
+    if sum_de <= 0.050:
+        return "sum peak"
     for k, v in LINE_LIBRARY.items():
         if v > SI_KA + 0.1 and abs(v - SI_KA - e) <= 0.040:
             return f"Si-escape of {k}"
-    strong = [p for p in peaks[:3]]
-    for p1 in strong:
-        for p2 in strong:
+    strong_any = [p for p in peaks[:3]]
+    for p1 in strong_any:
+        for p2 in strong_any:
             if abs(p1["E_keV"] + p2["E_keV"] - e) <= 0.050:
                 return "sum peak"
     return "?"
