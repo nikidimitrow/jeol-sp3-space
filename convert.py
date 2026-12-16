@@ -36,6 +36,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 import psutil
 
+from eds_scan.scanner import load_spectrum, scan_spectrum
+
 EXPORTER_DIR = Path(__file__).resolve().parent / "vendor" / "jeol-sp3-export"
 EXPORTER = EXPORTER_DIR / "parse_jeol_sp3.py"
 
@@ -50,6 +52,7 @@ MAX_OUTPUT_BYTES = 500 * MB     # files written by the exporter
 POLL_SECONDS = 0.2
 MAX_REPORT_CHARS = 200_000      # shown on the page; the ZIP has the whole report
 MAX_PREVIEW_SPECTRA = 10
+MAX_SCAN_SPECTRA = 10
 
 OK, NOT_VALIDATED, NOT_DECODED, STOPPED = "ok", "not_validated", "not_decoded", "stopped"
 ZIP_STEM = {OK: "jeol-export", NOT_VALIDATED: "jeol-export-NOT-VALIDATED",
@@ -73,6 +76,7 @@ class Result:
     archive: Path | None = None
     seconds: float = 0.0
     preview: str = ""                               # HTML preview (annotated SEM image + log-scale spectra SVG)
+    scan: str = ""                                  # HTML missed-element & artifact scan summary
 
 
 # --------------------------------------------------------------------------
@@ -495,6 +499,78 @@ def _build_preview(metadata: dict, out: Path) -> str:
     return f'<div class="preview-grid">{"".join(panels)}</div>' if panels else ""
 
 
+def _build_scan(metadata: dict, out: Path) -> str:
+    """Experimental bounded-NNLS residual scan for unquantified elements and pile-up/escape peaks."""
+    try:
+        spectra_meta = metadata.get("spectra") if isinstance(metadata.get("spectra"), dict) else {}
+        points = metadata.get("points") if isinstance(metadata.get("points"), list) else []
+        view = metadata.get("view") if isinstance(metadata.get("view"), dict) else {}
+        voltage = float(view.get("Volt_kV") or 20.0)
+        blocks: list[str] = []
+        for i, pt in enumerate(points[:MAX_SCAN_SPECTRA]):
+            if not isinstance(pt, dict) or not isinstance(pt.get("file"), str):
+                continue
+            fname = Path(pt["file"]).name
+            sp = spectra_meta.get(fname)
+            if not isinstance(sp, dict):
+                continue
+            csv_path = _safe_out_file(out, (sp.get("exports") or {}).get("csv"))
+            if csv_path is None:
+                continue
+            label = _point_label(pt, i)
+            reported = list((sp.get("jeol_identified_elements") or sp.get("jeol_quant_mass_pct") or {}).keys())
+            if not reported:
+                blocks.append(
+                    '<div class="scan-point">'
+                    f'<div class="scan-pt-head"><strong>{html.escape(label)}</strong>'
+                    '<span class="scan-pt-rep">JEOL reported: none (skipped scan)</span></div>'
+                    '</div>'
+                )
+                continue
+            fwhm = float(((sp.get("detector_params") or {}).get("fwhm_mn_ka_eV")) or 129.0)
+            e, c = load_spectrum(csv_path)
+            rep = scan_spectrum(e, c, reported, voltage_kV=voltage, fwhm_mn_eV=fwhm, point=label, file=fname)
+            rows: list[str] = []
+            real_hits = [f for f in rep.findings if f.confidence in ("HIGH", "MEDIUM")]
+            for f in rep.findings:
+                cls = {"HIGH": "high", "MEDIUM": "medium"}.get(f.confidence, "artifact")
+                lines_str = ", ".join(f"{lf.name} ({lf.sigma:.1f}σ)" for lf in f.lines_detected)
+                note_html = f'<span class="scan-note">{html.escape(f.note)}</span>' if f.note else ""
+                rows.append(
+                    '<div class="scan-hit">'
+                    f'<span class="scan-badge {cls}">{html.escape(f.confidence)}</span>'
+                    f'<strong>{html.escape(f.element)}</strong> — {html.escape(lines_str)} '
+                    f'(χ²/ndf {f.chi2_red_before:.2f} → {f.chi2_red_after:.2f}){note_html}'
+                    '</div>'
+                )
+            if not real_hits:
+                rows.insert(0, '<div class="scan-clean">No unquantified elements detected.</div>')
+            if rep.artifacts:
+                arts = ", ".join(f"{a.label} @ {a.energy_keV:.2f} keV ({a.sigma:.0f}σ)" for a in rep.artifacts)
+                rows.append(f'<div class="scan-art">Explained artifacts (not flagged as elements): {html.escape(arts)}</div>')
+            rep_list = ", ".join(reported)
+            blocks.append(
+                '<div class="scan-point">'
+                f'<div class="scan-pt-head"><strong>{html.escape(label)}</strong>'
+                f'<span class="scan-pt-rep">JEOL reported: {html.escape(rep_list)}</span></div>'
+                + "".join(rows)
+                + '</div>'
+            )
+    except Exception:  # noqa: BLE001 - scan is optional and must never fail conversion or leak paths
+        return ""
+    if not blocks:
+        return ""
+    extra = f" (first {len(blocks)} of {len(points)} points)" if len(points) > len(blocks) else ""
+    return (
+        '<div class="scan-card">'
+        f'<div class="scan-head">Missed-element &amp; artifact scan (experimental){html.escape(extra)}</div>'
+        '<div class="scan-sub">Bounded physical NNLS residual check against JEOL\'s reported elements. '
+        'Always verify findings on raw spectra; this check is not part of jeol-sp3-export\'s validation.</div>'
+        + "".join(blocks)
+        + '</div>'
+    )
+
+
 def convert(zip_path: Path, expect_path: Path | None, results: Path) -> Result:
     """
     Convert one uploaded session. Everything happens in a temporary folder that is
@@ -534,7 +610,8 @@ def convert(zip_path: Path, expect_path: Path | None, results: Path) -> Result:
                         counts=dict(zip(STATUSES, map(int, counts[-1]))) if counts else None,
                         message=_message(stdout, stderr) if status == NOT_DECODED else "",
                         report=stdout[-MAX_REPORT_CHARS:],
-                        preview=_build_preview(metadata, out) if status != NOT_DECODED else "")
+                        preview=_build_preview(metadata, out) if status != NOT_DECODED else "",
+                        scan=_build_scan(metadata, out) if status != NOT_DECODED else "")
 
         out.mkdir(exist_ok=True)        # missing if the expectations file was invalid
         if not (out / "report.txt").is_file():

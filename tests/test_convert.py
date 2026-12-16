@@ -26,12 +26,40 @@ def test_synthetic_example_is_exit_0(tmp_path, results, private_tmp):
     assert r.archive == results / "jeol-export.zip"
     assert r.report.lstrip().startswith("====") and "\x1b" not in r.report and "RESULT: OK" in r.report
     assert "data:image/jpeg;base64," in r.preview and "<svg " in r.preview and "P001" in r.preview
+    assert "Missed-element" in r.scan and "P001" in r.scan
     with zipfile.ZipFile(r.archive) as z:
         files = {n.removeprefix("jeol-export/"): z.read(n) for n in z.namelist()}
     assert {"metadata.json", "report.txt", "image.tif", "P001_S1.msa", "P001_S1.csv", "tree_S1.SP3.json"} <= set(files)
     listed = json.loads(files["metadata.json"])["outputs_sha256"]
     assert listed and all(hashlib.sha256(files[n]).hexdigest() == digest for n, digest in listed.items())
     assert list(private_tmp.iterdir()) == []
+
+
+def test_scan_detects_missed_element_and_explains_pileup():
+    import numpy as np
+    from eds_scan.physics import ELEMENT_LINES, detector_sigma_keV
+    from eds_scan.scanner import scan_spectrum
+
+    rng = np.random.default_rng(7)
+    e = np.arange(2048, dtype=np.float64) * 0.01
+
+    # 1. Synthetic Ag-S-Cu-As spectrum with unquantified Sb
+    mu = 900.0 * np.exp(-0.22 * e) * (1.0 - np.exp(-2.8 * np.maximum(e, 0.05)))
+    for el, amp in (("S", 55_000), ("Ag", 65_000), ("Cu", 5_000), ("As", 2_000), ("Sb", 1_600)):
+        for _, (en, rel) in ELEMENT_LINES[el].items():
+            mu += amp * rel * np.exp(-0.5 * ((e - en) / detector_sigma_keV(en, 129.0)) ** 2)
+    rep_sb = scan_spectrum(e, rng.poisson(mu).astype(np.float64), ["S", "Ag", "Cu", "As"], voltage_kV=20.0)
+    assert "Sb" in {f.element for f in rep_sb.findings if f.confidence == "HIGH"}
+
+    # 2. Synthetic clean pyrite with strong S Ka + Fe La pile-up @ 3.013 keV (must NOT flag Ag)
+    mu2 = 1_000.0 * np.exp(-0.22 * e) * (1.0 - np.exp(-2.8 * np.maximum(e, 0.05)))
+    for el, amp in (("S", 150_000), ("Fe", 35_000)):
+        for _, (en, rel) in ELEMENT_LINES[el].items():
+            mu2 += amp * rel * np.exp(-0.5 * ((e - en) / detector_sigma_keV(en, 129.0)) ** 2)
+    mu2 += 220.0 * np.exp(-0.5 * ((e - (2.3078 + 0.7050)) / detector_sigma_keV(3.013, 129.0)) ** 2)
+    rep_py = scan_spectrum(e, rng.poisson(mu2).astype(np.float64), ["S", "Fe"], voltage_kV=20.0)
+    assert not [f for f in rep_py.findings if f.confidence in ("HIGH", "MEDIUM")]
+    assert any("S Ka+Fe La" in a.label for a in rep_py.artifacts)
 
 
 @pytest.mark.parametrize("top", ["", "Session/", "a/b/Session/"])

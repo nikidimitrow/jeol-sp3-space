@@ -23,7 +23,8 @@ tags:
 
 A small web page around [jeol-sp3-export](https://github.com/nikidimitrow/jeol-sp3-export). Upload a ZIP of one JEOL
 Analysis Station session (JED-2300, "2003" record layout: one `.asw` project with its `.SP3` spectra and `.BMP` image)
-and get EMSA/MAS `.msa`, CSV, TIFF and JSON files back, with the result of every check.
+and get EMSA/MAS `.msa`, CSV, TIFF and JSON files back, with the result of every check, an inline SEM/spectra preview,
+and an experimental physical residual scan for unquantified elements and pile-up/Si-escape artifacts.
 
 > **Uploads go to a public server.** The results contain the operator name, the instrument name and the original
 > file names. Do not upload data that you are not allowed to share. For confidential data, run
@@ -77,5 +78,6 @@ The tests use synthetic files only. To move to another release of the exporter, 
 ## License
 
 Copyright (C) 2026 nikidimitrow. GPL-3.0-or-later, see [LICENSE](LICENSE): this Space distributes and runs
-jeol-sp3-export, which imports rosettasciio (both GPL-3.0-or-later). `vendor/jeol-sp3-export/tests/synthetic_session.py`
-is Apache-2.0, see [its license](vendor/jeol-sp3-export/LICENSES/Apache-2.0.txt). Not affiliated with JEOL.
+jeol-sp3-export, which imports rosettasciio (both GPL-3.0-or-later). `eds_scan/` and
+`vendor/jeol-sp3-export/tests/synthetic_session.py` are Apache-2.0, see
+[Apache-2.0](vendor/jeol-sp3-export/LICENSES/Apache-2.0.txt). Not affiliated with JEOL.

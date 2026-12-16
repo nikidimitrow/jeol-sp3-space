@@ -99,6 +99,23 @@ CSS = """
 .preview-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.85em; margin-top: 8px; }
 .preview-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .preview-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.scan-card { border: 1px solid var(--border-color-primary); border-radius: 6px; padding: 12px 16px; margin-top: 4px;
+    background: var(--background-fill-secondary); color: var(--body-text-color); line-height: 1.5; }
+.scan-head { font-weight: 600; font-size: 0.98em; }
+.scan-sub { font-size: 0.84em; opacity: 0.78; margin: 2px 0 10px; }
+.scan-point { border-top: 1px solid var(--border-color-primary); padding: 8px 0; }
+.scan-point:first-of-type { border-top: none; padding-top: 2px; }
+.scan-pt-head { font-size: 0.92em; margin-bottom: 4px; }
+.scan-pt-rep { opacity: 0.8; margin-left: 8px; font-size: 0.92em; }
+.scan-hit { margin: 3px 0 3px 4px; font-size: 0.9em; }
+.scan-badge { display: inline-block; font-size: 0.75em; font-weight: 700; padding: 1px 6px; border-radius: 3px;
+    margin-right: 6px; vertical-align: middle; color: #ffffff; }
+.scan-badge.high { background: #b91c1c; }
+.scan-badge.medium { background: #b45309; }
+.scan-badge.artifact { background: #4b5563; }
+.scan-note { opacity: 0.8; font-size: 0.88em; margin-left: 6px; }
+.scan-art { font-size: 0.84em; opacity: 0.78; margin: 4px 0 0 4px; }
+.scan-clean { font-size: 0.88em; opacity: 0.78; margin: 2px 0 0 4px; }
 """
 
 TITLES = {
@@ -153,7 +170,7 @@ def sweep_forever():
             sweep()
 
 
-def show(outcome, message="", checks=(), report="", archive=None, preview=""):
+def show(outcome, message="", checks=(), report="", archive=None, preview="", scan=""):
     """Values for all output components; both file inputs are emptied, their files are gone."""
     return [
         outcome,
@@ -162,6 +179,7 @@ def show(outcome, message="", checks=(), report="", archive=None, preview=""):
         gr.update(value=list(checks), visible=bool(checks)),
         gr.update(value=report, visible=bool(report)),
         gr.update(value=preview, visible=bool(preview)),
+        gr.update(value=scan, visible=bool(scan)),
         None,
         None,
     ]
@@ -178,7 +196,8 @@ def on_convert(upload, expect):
             title, text = "Exit code 2: the expectations file is invalid", "The session was not converted."
         elif r.status == cv.OK and r.counts and r.counts["SKIPPED"]:
             text = f"{r.counts['SKIPPED']} check(s) did not run and do not count as passed."
-        return show(outcome_html(r.status, title, text, r.counts), r.message, r.checks, r.report, r.archive, r.preview)
+        return show(outcome_html(r.status, title, text, r.counts), r.message, r.checks, r.report, r.archive,
+                    r.preview, r.scan)
     except cv.Rejected as e:
         return show(outcome_html("stopped", "Upload rejected", str(e)))
     except FileNotFoundError:
@@ -211,6 +230,7 @@ with gr.Blocks(title="JEOL SEM-EDS session to open formats", analytics_enabled=F
             outcome = gr.HTML(WAITING)
             archive = gr.File(label="Result", interactive=False, visible=False)
     preview = gr.HTML(visible=False)
+    scan = gr.HTML(visible=False)
     message = gr.Code(label="Message from the exporter", language=None, interactive=False, wrap_lines=True,
                       visible=False)
     checks = gr.Dataframe(label="Checks that failed, warned or did not run", datatype="str", interactive=False,
@@ -220,7 +240,8 @@ with gr.Blocks(title="JEOL SEM-EDS session to open formats", analytics_enabled=F
     with gr.Accordion("What to upload, exit codes, license", open=False):
         gr.Markdown(ABOUT)
 
-    convert_button.click(on_convert, [upload, expect], [outcome, message, archive, checks, report, preview, upload, expect],
+    convert_button.click(on_convert, [upload, expect],
+                         [outcome, message, archive, checks, report, preview, scan, upload, expect],
                          api_visibility="private", concurrency_limit=2)
     example_button.click(on_example, None, [upload, expect], api_visibility="private", concurrency_limit=2)
 
