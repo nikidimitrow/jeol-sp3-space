@@ -253,11 +253,11 @@ def candidate_artifact_lines(
     """
     strong: list[tuple[str, float, float]] = []
     for el in reported:
-        for lname, (en, _) in ELEMENT_LINES.get(el, {}).items():
+        for lname, (en, rel_w) in ELEMENT_LINES.get(el, {}).items():
             if en > voltage_kV - 0.5 or en > float(e[-1]) - 0.2:
                 continue
-            # Skip tiny Ll lines (<10% weight) from pile-up combinations
-            if lname.endswith(" Ll"):
+            # Skip weak minor lines (<20% weight, e.g. Ll, La2, Lg2,3, Mg, Si Kb) from pile-up combinations
+            if rel_w < 0.20 or lname.endswith((" Ll", " La2")):
                 continue
             h = _estimate_net_height(e, c, en)
             if h >= 1500.0:
@@ -485,6 +485,10 @@ def _scan_one_pass(
             if n == primary_name or abs(en - primary_e) > max_span:
                 continue
             rel_w = lines[n][1]
+            # Minor sub-lines (Ll, Lg2,3, La2, Lb3, Si/Al Kb) explain reported peaks in base_lines
+            # but must not act as free candidate degrees of freedom that hijack unrelated peaks (e.g. Cl Ka as Ag Ll, Ca Ka as Sn Lb3).
+            if rel_w < 0.08 or n.endswith((" Ll", " La2", " Lg2,3", " Lb3")):
+                continue
             if not primary_near_base and rel_w < 0.25 and any(abs(en - be) < 0.15 for be in base_lines.values()):
                 continue
             fam_lines[n] = en
@@ -517,7 +521,11 @@ def _scan_one_pass(
             and (chi2_red_b - chi2_red_a) >= 1.2
         )
 
-        unobstructed = [lf for lf in sig_lines if not _is_line_obstructed(lf.energy_keV, lf.height_counts)]
+        unobstructed = [
+            lf for lf in sig_lines
+            if lines.get(lf.name, (0.0, 1.0))[1] >= 0.14
+            and not _is_line_obstructed(lf.energy_keV, lf.height_counts)
+        ]
         primary_obstructed = _is_line_obstructed(primary_e, p_val_c)
 
         # For obstructed primaries: require either an unobstructed companion line (Pb Lb1, Ti Kb, Sb Lb1)

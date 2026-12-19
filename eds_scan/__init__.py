@@ -5,4 +5,4 @@
 from .scanner import ArtifactHit, Finding, ScanReport, scan_export_dir, scan_spectrum
 
 __all__ = ["ArtifactHit", "Finding", "ScanReport", "scan_export_dir", "scan_spectrum"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
