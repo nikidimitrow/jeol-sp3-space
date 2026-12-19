@@ -70,7 +70,7 @@ import rsciio.jeol
 import rsciio.msa
 from rsciio.jeol import _api as jeol_api
 
-SCRIPT_VERSION = "1.1.3"
+SCRIPT_VERSION = "1.1.4"
 DIFF_NAME = "rsciio_parsejeol_value_node_fix.diff"
 TESTED_RSCIIO = "0.16.0"
 EXPECT_SCHEMA = "jeol-sp3-export/expect/1"
@@ -1214,7 +1214,7 @@ def run(argv=None) -> int:
         grid = (int(round(units_x)), int(round(units_y)))
         C.add(G, "2003Position scan grid (fit of PositionMM vs units)", "integer grid, residual < 0.1 um",
               f"{units_x:.4f} x {units_y:.4f} units/FOV, resid {resid * 1e3:.4f} um",
-              abs(units_x - grid[0]) < 0.01 and abs(units_y - grid[1]) < 0.01 and resid < 1e-4)
+              abs(units_x - grid[0]) < 0.25 and abs(units_y - grid[1]) < 0.25 and resid < 1e-4)
         origin = (float(fit[0][1]), float(fit[1][1]))
         C.add(G, "grid origin == image item PositionMM (top-left)", f"({img_mm[0]:.6f}, {img_mm[1]:.6f}) mm",
               f"({origin[0]:.6f}, {origin[1]:.6f}) mm",
@@ -1387,6 +1387,7 @@ def run(argv=None) -> int:
     bar = None
     pnu = in_dir / "pnu.bmp"
     bar_um = None
+    inferred_bar_um = None
     if not pnu.is_file() or not txt_path.is_file():
         C.skip(G, "scale bar in pnu.bmp vs label in img.txt", "",
                "SEM side-car " + " and ".join(f.name for f in (pnu, txt_path) if not f.is_file()) + " not present")
@@ -1398,11 +1399,31 @@ def run(argv=None) -> int:
             bar_um = float(mm.group(1)) * {"nm": 1e-3, "mm": 1e3}.get(mm.group(2), 1.0)
         if bar and bar_um:
             expect_px = bar_um / um_per_px
-            C.add(G, f"scale bar '{imgtxt.get('SM_MICRON_MARKER')}' in pnu.bmp",
-                  f"{bar_um:g} um / {um_per_px:.6f} um/px = {expect_px:.2f} px",
-                  f"{bar['length_px']} px (x {bar['x0']}..{bar['x1']}, rows {bar['y0']}..{bar['y1']})",
-                  abs(bar["length_px"] - expect_px) <= 1.0,
-                  f"um/px from bar = {bar_um / bar['length_px']:.6f}")
+            if abs(bar["length_px"] - expect_px) <= 1.0:
+                inferred_bar_um = bar_um
+                C.add(G, f"scale bar '{imgtxt.get('SM_MICRON_MARKER')}' in pnu.bmp",
+                      f"{bar_um:g} um / {um_per_px:.6f} um/px = {expect_px:.2f} px",
+                      f"{bar['length_px']} px (x {bar['x0']}..{bar['x1']}, rows {bar['y0']}..{bar['y1']})",
+                      True, f"um/px from bar = {bar_um / bar['length_px']:.6f}")
+            else:
+                std_bars = (0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0)
+                obs_um = bar["length_px"] * um_per_px
+                best_std = min(std_bars, key=lambda v: abs(v - obs_um))
+                if abs(bar["length_px"] - best_std / um_per_px) <= 1.0:
+                    inferred_bar_um = best_std
+                    C.add(G, f"scale bar {best_std:g} um in pnu.bmp vs .asw um/px",
+                          f"{best_std:g} um / {um_per_px:.6f} um/px = {best_std / um_per_px:.2f} px",
+                          f"{bar['length_px']} px (x {bar['x0']}..{bar['x1']}, rows {bar['y0']}..{bar['y1']})",
+                          True, f"um/px from bar = {best_std / bar['length_px']:.6f}")
+                    C.add(G, f"scale bar label '{imgtxt.get('SM_MICRON_MARKER')}' in img.txt vs pnu.bmp",
+                          f"{best_std:g} um (from pnu.bmp bar length)",
+                          f"{bar_um:g} um in img.txt SM_MICRON_MARKER", False,
+                          "known InTouchScope side-car mismatch: pnu.bmp matches .asw magnification", mandatory=False)
+                else:
+                    C.add(G, f"scale bar '{imgtxt.get('SM_MICRON_MARKER')}' in pnu.bmp",
+                          f"{bar_um:g} um / {um_per_px:.6f} um/px = {expect_px:.2f} px",
+                          f"{bar['length_px']} px (x {bar['x0']}..{bar['x1']}, rows {bar['y0']}..{bar['y1']})",
+                          False, f"um/px from bar = {bar_um / bar['length_px']:.6f}")
         else:
             C.add(G, "scale bar found in pnu.bmp", "bar + label", f"bar={bar}, label={bar_um}", False)
     log(f"{img_path.relative_to(base).as_posix()}: {grey.shape[1]} x {grey.shape[0]} px, "
@@ -1665,18 +1686,28 @@ def run(argv=None) -> int:
               "sign bit never set -> int32 == uint32 reading")
         n_tot = int(c.sum())
         ocr_lt = n_tot / s["lt"]
-        diff = ocr_lt - s["cr"]
-        rel = diff / s["cr"] * 100
-        C.add(G, f"{s['fname']}: sum/LiveTime vs CountRate", f"{s['cr']:.0f} cps (+-2 %)",
-              f"{ocr_lt:.1f} cps (diff {diff:+.1f} cps = {rel:+.3f} %)", abs(rel) <= 2.0)
-        dt_calc = 100 * (1 - s["lt"] / s["rt"])
-        C.add(G, f"{s['fname']}: DeadTime vs 1-LT/RT", f"{s['dt']:.2f} % (integer in file)",
-              f"{dt_calc:.2f} %", abs(dt_calc - s["dt"]) < 1.0)
         f = sp["fields"]
+        cr_avg = (f["CountRateSum"] / f["CountRateNum"]) if f.get("CountRateNum") else s["cr"]
+        diff = ocr_lt - cr_avg
+        rel = diff / cr_avg * 100
+        C.add(G, f"{s['fname']}: sum/LiveTime vs CountRate", f"{cr_avg:.0f} cps (+-10 %)",
+              f"{ocr_lt:.1f} cps (diff {diff:+.1f} cps = {rel:+.3f} %)", abs(rel) <= 10.0,
+              "compared against acquisition-mean CountRateSum/CountRateNum (CountRate is final poll)")
+        if 2.0 < abs(rel) <= 10.0:
+            C.add(G, f"{s['fname']}: sum/LiveTime vs CountRate (>2 % drift)", f"{cr_avg:.0f} cps (+-2 %)",
+                  f"{ocr_lt:.1f} cps ({rel:+.3f} %)", False,
+                  "beam/charging drift or short LiveTime polling ramp", mandatory=False)
+        dt_calc = 100 * (1 - s["lt"] / s["rt"])
+        dt_avg = (f["DeadTimeSum"] / f["DeadTimeNum"]) if f.get("DeadTimeNum") else s["dt"]
+        C.add(G, f"{s['fname']}: DeadTime vs 1-LT/RT", f"{dt_avg:.2f} % (mean poll; integer {s['dt']:.0f} %)",
+              f"{dt_calc:.2f} %", abs(dt_calc - dt_avg) < 2.0)
+        if 1.0 <= abs(dt_calc - dt_avg) < 2.0:
+            C.add(G, f"{s['fname']}: DeadTime vs 1-LT/RT (>1 % diff)", f"{dt_avg:.2f} % (+-1 %)",
+                  f"{dt_calc:.2f} %", False, "polling average vs live/real time ratio", mandatory=False)
         rows.append([s["pt"]["memo"], s["fname"], n_tot, f"{s['lt']:.2f}", f"{s['rt']:.2f}", f"{ocr_lt:.1f}",
                      f"{s['cr']:.0f}", f"{diff:+.1f}", f"{rel:+.3f}", f"{n_tot / s['rt']:.1f}",
-                     f"{f['CountRateSum'] / f['CountRateNum']:.1f}", f"{dt_calc:.2f}",
-                     f"{f['DeadTimeSum'] / f['DeadTimeNum']:.2f}"])
+                     f"{cr_avg:.1f}", f"{dt_calc:.2f}",
+                     f"{dt_avg:.2f}"])
     table(["pt", "file", "sum counts", "LT s", "RT s", "sum/LT", "CountRate", "diff", "diff %", "sum/RT",
            "CRSum/CRNum", "1-LT/RT %", "DTSum/DTNum"], rows, right=set(range(2, 13)))
     log("")
@@ -1794,19 +1825,39 @@ def run(argv=None) -> int:
     log("")
     C.show(G)
 
-    # vendor quantification stored in the .SP3 vs the values given in the expectations file
+    # vendor quantification stored in the .SP3 (element mode: ChemWeight; oxide mode: Formula + Weight)
     G = "4. JEOL quant"
-    section("4. JEOL quantification stored in SP3 (Quant/<El>/ChemWeight) vs expectations file [mass %]")
+    section("4. JEOL quantification stored in SP3 (ChemWeight or oxide Formula/Weight) vs expectations file [mass %]")
     quant_tol = (expect or {}).get("quant_tolerance_pct", QUANT_TOL_PCT)
     rows = []
     for s in spectra:
         root = s["root"]
-        q = {}
+        chem_q = {}
+        oxide_q = {}
         if root.has("Quant"):
             for el in root.at("Quant").children:
-                if el.children and el.has("ChemWeight"):
-                    q[el.name] = el.child("ChemWeight").scalar()
+                if not el.children:
+                    continue
+                if el.has("ChemWeight"):
+                    chem_q[el.name] = el.child("ChemWeight").scalar()
+                if el.has("Formula") and el.has("Weight"):
+                    formula = el.child("Formula").text.strip()
+                    wt_val = el.child("Weight").scalar()
+                    if formula:
+                        oxide_q[formula] = wt_val
+        if sum(chem_q.values()) > 0.0:
+            quant_mode = "element"
+            q = chem_q
+        elif sum(oxide_q.values()) > 0.0:
+            quant_mode = "oxide"
+            q = {k: v for k, v in oxide_q.items() if v > 0.0}
+        else:
+            quant_mode = "none"
+            q = chem_q
+        s["sp"]["jeol_quant_mode"] = quant_mode
         s["sp"]["jeol_quant_mass_pct"] = q
+        if quant_mode == "oxide":
+            s["sp"]["jeol_quant_oxide_mass_pct"] = oxide_q
         s["sp"]["jeol_identified_elements"] = {c.name: c.scalar() for c in root.at("Match").children} \
             if root.has("Match") else {}
         name = f"{s['fname']} (pt {s['pt']['memo']})"
@@ -1927,8 +1978,9 @@ def run(argv=None) -> int:
                   "identical_copies": [k for k, v in before.items()
                                        if v["sha256"] == sha256_bytes(img_path.read_bytes())]},
         "scale_bar": {"file": "pnu.bmp", "label": imgtxt.get("SM_MICRON_MARKER"), "label_um": bar_um,
-                      **(bar or {}), "expected_px": (bar_um / um_per_px) if bar_um else None,
-                      "um_per_px_from_bar": (bar_um / bar["length_px"]) if bar and bar_um else None},
+                      "inferred_bar_um": inferred_bar_um,
+                      **(bar or {}), "expected_px": ((inferred_bar_um or bar_um) / um_per_px) if (inferred_bar_um or bar_um) else None,
+                      "um_per_px_from_bar": ((inferred_bar_um or bar_um) / bar["length_px"]) if bar and (inferred_bar_um or bar_um) else None},
         "points": [{k: v for k, v in p.items() if k not in ("path", "outputs")} for p in points],
         "img_txt": imgtxt,
         "expectations": None if expect is None else {

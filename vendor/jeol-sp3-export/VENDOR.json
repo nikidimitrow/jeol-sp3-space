@@ -1,13 +1,13 @@
 {
  "repository": "https://github.com/nikidimitrow/jeol-sp3-export",
- "tag": "v1.1.3",
- "commit": "f6194edb412c938a2831d948c053081217b8dd6d",
+ "tag": "v1.1.4",
+ "commit": "347b0b0c47f782e0a5db835f51214765ad9efb04",
  "sha256": {
-  "parse_jeol_sp3.py": "bea8b0a7c09a8321d7d623968a912cbb3576e9b138b934385199d3a12de11637",
+  "parse_jeol_sp3.py": "ad32a88f4ff6559f820ca6ea0bb95345db6bffab5e825df2f98670feff418571",
   "requirements.txt": "9fe36b17d97a0ab6775a757ca00cbf893f3fd5892f47ac32e43baa0c68409eb4",
   "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
   "LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
   "examples/expectations.example.json": "b868e7688f02f69938899774fdf6abed13a1bbbd4532cd4bc82a8362719ac4c2",
-  "tests/synthetic_session.py": "28760805df97629c75b2b171b07816ffc6f98214f981f89f5575c6b0905b143e"
+  "tests/synthetic_session.py": "b2418906a742938fa4bf9752c5db32f35b36cfb49c6bf7c8e9b8442762a309d0"
  }
 }

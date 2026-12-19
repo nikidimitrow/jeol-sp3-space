@@ -85,7 +85,7 @@ def count_rate(fname):
     return float(round(sum(counts(SPECTRA[fname][2])) / LIVE))
 
 
-def build_sp3(fname, coef_a=COEF_A, peak_shift_ch=0, rate_factor=1.0, voltage=KV, operator="nobody"):
+def build_sp3(fname, coef_a=COEF_A, peak_shift_ch=0, rate_factor=1.0, voltage=KV, operator="nobody", oxide_mode=False):
     memo, _, peaks, quant = SPECTRA[fname]
     raw, rate = counts(peaks), count_rate(fname) * rate_factor
     created = float((DATE - dt.date(1899, 12, 30)).days) + 0.5
@@ -124,7 +124,12 @@ def build_sp3(fname, coef_a=COEF_A, peak_shift_ch=0, rate_factor=1.0, voltage=KV
             rec(el, U16, Z[el], children=[rec("LineInfo", children=[rec("0", children=[
                 rec("Elemname", STR, el), rec("Linename", STR, ln.split()[1]), rec("Energy", F64, CENTROID[ln])])])])
             for ln in peaks for el in [ln.split()[0]]]),
-        rec("Quant", children=[
+        rec("Quant", children=(
+            [rec("O", U16, 8, children=[rec("ChemWeight", F64, 0.0), rec("Formula", STR, "O"), rec("Weight", F64, 0.0)])]
+            + [rec(el, U16, Z[el], children=[
+                rec("ChemWeight", F64, 0.0), rec("Formula", STR, f"{el}O"), rec("Weight", F64, pct + 0.001)])
+               for el, pct in quant.items()]
+        ) if oxide_mode else [
             rec(el, U16, Z[el], children=[rec("ChemWeight", F64, pct + 0.001)]) for el, pct in quant.items()]),
         rec("PeakTable", children=[
             rec(str(i), children=[rec("Pos", I32, int(round(channel(CENTROID[ln]))) + peak_shift_ch)])
